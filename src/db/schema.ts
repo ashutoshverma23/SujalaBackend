@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, varchar, timestamp, date, integer, doublePrecision } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, varchar, timestamp, date, integer, doublePrecision, boolean, jsonb } from "drizzle-orm/pg-core";
 
 // --- USER & AUTH ---
 
@@ -10,6 +10,10 @@ export const users = pgTable('users', {
   email: varchar('email', { length: 256 }).unique(),                  // Optional email
   role: varchar('role', { length: 50 }).notNull(),                    // ADMIN, DEALER, STAFF, ORGANIZATION
   status: varchar('status', { length: 50 }).default('PENDING'),       // PENDING, APPROVED, REJECTED
+  profilePhotoUrl: text('profile_photo_url'),
+  geotagLat: doublePrecision('geotag_lat'),
+  geotagLng: doublePrecision('geotag_lng'),
+  geotagTimestamp: timestamp('geotag_timestamp'),
   createdBy: uuid('created_by'),                                      // admin_id (nullable, no FK to avoid cycles)
   createdAt: timestamp('created_at').defaultNow(),
 });
@@ -17,7 +21,8 @@ export const users = pgTable('users', {
 export const kyc = pgTable('kyc', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').references(() => users.id).notNull().unique(), // One-to-one relationship
-  
+  dealerId: varchar('dealer_id', { length: 50 }).unique(),
+
   // Personal / Firm Details
   firmName: varchar('firm_name', { length: 256 }),
   whatsappNo: varchar('whatsapp_no', { length: 20 }),
@@ -79,6 +84,7 @@ export const farmers = pgTable('farmers', {
   crops: text('crops').array(),
   landSize: varchar('land_size', { length: 100 }),
   contact: varchar('contact', { length: 20 }).notNull(),
+  dob: date('dob'),
   geotagPhotoUrl: text('geotag_photo_url'),
   geotagLat: doublePrecision('geotag_lat'),
   geotagLng: doublePrecision('geotag_lng'),
@@ -95,6 +101,7 @@ export const products = pgTable('products', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 256 }).notNull(),                   // e.g., "Mulch Film"
   category: varchar('category', { length: 100 }),
+  gstRate: doublePrecision('gst_rate'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -141,7 +148,12 @@ export const orders = pgTable('orders', {
   status: varchar('status', { length: 50 }).default('Pending'),          // Pending, Processing, Dispatched, Delivered, Cancelled
   paymentStatus: varchar('payment_status', { length: 50 }).default('Pending'), // Pending, Paid (Waiting Approval), Approved, Rejected
   paymentReference: varchar('payment_reference', { length: 100 }),       // UTR / transaction ID
-  totalAmount: integer('total_amount'),
+  paymentTerms: varchar('payment_terms', { length: 255 }),                 // e.g. Payment on delivery, advance payment
+  subtotalAmount: doublePrecision('subtotal_amount'),                              // Pre-discount, pre-tax total (if needed)
+  discountAmount: doublePrecision('discount_amount').default(0),
+  taxAmount: doublePrecision('tax_amount').default(0),
+  totalAmount: doublePrecision('total_amount'),
+  appliedDiscounts: jsonb('applied_discounts'),
   remark: text('remark'),
 });
 
@@ -171,5 +183,18 @@ export const notifications = pgTable('notifications', {
   title: varchar('title', { length: 256 }).notNull(),
   message: text('message').notNull(),
   isRead: varchar('is_read', { length: 10 }).default('false'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// --- DISCOUNTS ---
+
+export const discounts = pgTable('discounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: varchar('name', { length: 256 }).notNull(),
+  percentage: doublePrecision('percentage').notNull(),
+  conditionType: varchar('condition_type', { length: 100 }), // min_amount, manual_selection
+  conditionValue: integer('condition_value'),                // min_amount value
+  sequence: integer('sequence').notNull().default(0),        // Order of applying
+  isActive: boolean('is_active').default(true),
   createdAt: timestamp('created_at').defaultNow(),
 });

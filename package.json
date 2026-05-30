@@ -12,7 +12,8 @@
     "seed:rain-pipe": "tsx src/db/seed-rain-pipe.ts",
     "seed:laser-drip-pipe": "tsx src/db/seed-laser-drip-pipe.ts",
     "seed:flat-drip": "tsx src/db/seed-flat-drip.ts",
-    "seed:flat-drip-10mil": "tsx src/db/seed-flat-drip-10mil.ts"
+    "seed:flat-drip-10mil": "tsx src/db/seed-flat-drip-10mil.ts",
+    "seed:silver-black": "tsx src/db/seed-silver-black.ts"
   },
   "keywords": [],
   "author": "",

@@ -14,7 +14,13 @@ export const getUsers = async (req: Request, res: Response) => {
       role: users.role,
       status: users.status,
       createdAt: users.createdAt,
-    }).from(users).orderBy(desc(users.createdAt));
+      state: kyc.state,
+      dealerId: kyc.dealerId,
+      dob: kyc.dob,
+    })
+    .from(users)
+    .leftJoin(kyc, eq(users.id, kyc.userId))
+    .orderBy(desc(users.createdAt));
     
     res.json(allUsers);
   } catch (error) {
@@ -85,6 +91,10 @@ export const getMe = async (req: Request, res: Response) => {
       email: users.email,
       role: users.role,
       status: users.status,
+      profilePhotoUrl: users.profilePhotoUrl,
+      geotagLat: users.geotagLat,
+      geotagLng: users.geotagLng,
+      geotagTimestamp: users.geotagTimestamp,
       createdAt: users.createdAt,
     }).from(users).where(eq(users.id, userId)).limit(1);
 
@@ -103,11 +113,18 @@ export const getMe = async (req: Request, res: Response) => {
 export const updateMe = async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
-    const { name, email } = req.body;
+    const { name, email, profilePhotoUrl, geotagLat, geotagLng, geotagTimestamp } = req.body;
     
     // Simple logic for "limitation once a day". In a real app, track `last_edited_at` in DB.
     // Here we'll just do the update.
-    await db.update(users).set({ name, email }).where(eq(users.id, userId));
+    await db.update(users).set({ 
+      name, 
+      email, 
+      profilePhotoUrl, 
+      geotagLat, 
+      geotagLng, 
+      geotagTimestamp: geotagTimestamp ? new Date(geotagTimestamp) : null 
+    }).where(eq(users.id, userId));
     res.json({ message: 'Profile updated successfully' });
   } catch (error) {
     console.error('Error updating profile:', error);
@@ -143,10 +160,18 @@ export const updateKyc = async (req: Request, res: Response) => {
     
     const existing = await db.select().from(kyc).where(eq(kyc.userId, userId)).limit(1);
     
+    let dealerId = existing[0]?.dealerId || null;
+    if (!dealerId && state) {
+      const code = state.substring(0, 2).toUpperCase();
+      const rnd = Math.floor(10000 + Math.random() * 90000);
+      dealerId = `${code}-${rnd}`;
+    }
+
     const kycData = {
       firmName, whatsappNo, lat, lng, address, pincode, state, district, taluka, city, firmType, godownAddress, godownPincode,
       bankDetails, aadhar, pan, dob: dob || null, gstin,
-      bankHolderName, bankName, bankBranch, bankAccountNo, bankCity, bankIfsc, bankAccountType
+      bankHolderName, bankName, bankBranch, bankAccountNo, bankCity, bankIfsc, bankAccountType,
+      dealerId
     };
 
     if (existing.length > 0) {
@@ -189,10 +214,18 @@ export const updateUserKyc = async (req: Request, res: Response) => {
     
     const existing = await db.select().from(kyc).where(eq(kyc.userId, targetUserId)).limit(1);
     
+    let dealerId = existing[0]?.dealerId || null;
+    if (!dealerId && state) {
+      const code = state.substring(0, 2).toUpperCase();
+      const rnd = Math.floor(10000 + Math.random() * 90000);
+      dealerId = `${code}-${rnd}`;
+    }
+
     const kycData = {
       firmName, whatsappNo, lat, lng, address, pincode, state, district, taluka, city, firmType, godownAddress, godownPincode,
       bankDetails, aadhar, pan, dob: dob || null, gstin,
-      bankHolderName, bankName, bankBranch, bankAccountNo, bankCity, bankIfsc, bankAccountType
+      bankHolderName, bankName, bankBranch, bankAccountNo, bankCity, bankIfsc, bankAccountType,
+      dealerId
     };
 
     if (existing.length > 0) {
@@ -204,5 +237,25 @@ export const updateUserKyc = async (req: Request, res: Response) => {
     res.json({ message: 'KYC updated successfully' });
   } catch (error) {
     res.status(500).json({ message: 'Failed to update KYC' });
+  }
+};
+
+export const updateUserPassword = async (req: Request, res: Response) => {
+  try {
+    const targetUserId = req.params.id;
+    const { password } = req.body;
+
+    if (!password || password.length < 6) {
+      res.status(400).json({ message: 'Password must be at least 6 characters long' });
+      return;
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    await db.update(users).set({ password: hashedPassword }).where(eq(users.id, targetUserId));
+
+    res.json({ message: 'User password updated successfully' });
+  } catch (error) {
+    console.error('Error updating password:', error);
+    res.status(500).json({ message: 'Failed to update user password' });
   }
 };

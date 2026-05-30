@@ -20,7 +20,7 @@ export const createFarmer = async (req: Request, res: Response) => {
     const {
       name, location, contact, crops, landSize, remark,
       geotagPhotoUrl, geotagLat, geotagLng, geotagTimestamp, geotagAddress,
-      base64Image
+      base64Image, dob
     } = req.body;
 
     if (!name || !location) {
@@ -45,6 +45,7 @@ export const createFarmer = async (req: Request, res: Response) => {
       geotagLng:       geotagLng       != null ? Number(geotagLng)  : null,
       geotagTimestamp: geotagTimestamp ? new Date(geotagTimestamp)   : null,
       geotagAddress:   geotagAddress   || null,
+      dob:             dob             ? new Date(dob).toISOString().split('T')[0] : null,
       contributorId:   req.user?.userId || null
     });
 

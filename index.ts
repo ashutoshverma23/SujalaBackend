@@ -8,6 +8,7 @@ import storeRoutes from './src/routes/store.routes.js';
 import farmerRoutes from './src/routes/farmer.routes.js';
 import orderRoutes from './src/routes/orders.routes.js';
 import notificationRoutes from './src/routes/notifications.routes.js';
+import discountRoutes from './src/routes/discounts.routes.js';
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -41,6 +42,7 @@ app.use('/api/stores', storeRoutes);
 app.use('/api/farmers', farmerRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/discounts', discountRoutes);
 
 app.get('/', (req, res) => {
     res.send('Hello World!');

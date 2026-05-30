@@ -16,6 +16,7 @@ export const getCart = async (req: Request, res: Response) => {
       unitPrice: prices.price,
       variantName: productVariants.name,
       productName: products.name,
+      category: products.category,
       widthLabel: widths.label,
       lengthLabel: lengths.label,
       typeName: types.name,

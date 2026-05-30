@@ -1,3 +1,47 @@
+// Allow dealer to edit their order if status is Pending
+export const editOrder = async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    const orderId = req.params.id;
+    const { items } = req.body; // [{id, priceId, quantity}]
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    // Fetch order and check status/ownership
+    const order = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    if (!order.length) return res.status(404).json({ message: 'Order not found' });
+    if (order[0].dealerId !== userId) return res.status(403).json({ message: 'Forbidden' });
+    if (order[0].status !== 'Pending') return res.status(400).json({ message: 'Order cannot be edited' });
+
+    // Remove all old order items for this order
+    await db.delete(orderItems).where(eq(orderItems.orderId, orderId));
+
+    // Insert new order items
+    let totalAmount = 0;
+    for (const item of items) {
+      if (!item.priceId) {
+        return res.status(400).json({ message: 'Missing priceId for item' });
+      }
+      
+      const priceRow = await db.select().from(prices).where(eq(prices.id, item.priceId)).limit(1);
+      const unitPrice = priceRow[0]?.price || 0;
+      totalAmount += item.quantity * unitPrice;
+      await db.insert(orderItems).values({
+        orderId,
+        priceId: item.priceId,
+        quantity: item.quantity,
+        unitPriceAtTime: unitPrice
+      });
+    }
+
+    // Update order total
+    await db.update(orders).set({ totalAmount }).where(eq(orders.id, orderId));
+
+    res.json({ message: 'Order updated successfully' });
+  } catch (error) {
+    console.error('Error editing order:', error);
+    res.status(500).json({ message: 'Failed to edit order' });
+  }
+};
 import type { Request, Response } from 'express';
 import { db } from '../db/connection.js';
 import { orders, orderItems, cartItems, notifications, users, kyc, products, productVariants, widths, lengths, types, prices } from '../db/schema.js';
@@ -7,6 +51,14 @@ export const placeOrder = async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    const { 
+      appliedDiscounts = [], 
+      subtotalAmount = 0, 
+      discountAmount = 0, 
+      taxAmount = 0,
+      totalAmount: reqTotalAmount 
+    } = req.body;
 
     // 1. Get cart items with prices
     const userCartItems = await db.select({
@@ -23,7 +75,8 @@ export const placeOrder = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Cart is empty' });
     }
 
-    const totalAmount = userCartItems.reduce((acc, item) => acc + (item.quantity * (item.price || 0)), 0);
+    const baseTotal = userCartItems.reduce((acc, item) => acc + (item.quantity * (item.price || 0)), 0);
+    const finalTotalAmount = reqTotalAmount || baseTotal;
 
     // 2. Create order
     const newOrder = await db.insert(orders).values({
@@ -31,7 +84,11 @@ export const placeOrder = async (req: Request, res: Response) => {
       contributorId: userId,
       status: 'Pending',
       paymentStatus: 'Pending',
-      totalAmount: totalAmount
+      subtotalAmount,
+      discountAmount,
+      taxAmount,
+      totalAmount: finalTotalAmount,
+      appliedDiscounts
     }).returning({ id: orders.id });
 
     const orderId = newOrder[0].id;
@@ -55,7 +112,7 @@ export const placeOrder = async (req: Request, res: Response) => {
       await db.insert(notifications).values({
         userId: admin.id,
         title: 'New Order Placed',
-        message: `Order #${orderId} has been placed and is awaiting payment.`
+        message: `Order #ORD-${orderId.slice(0, 8).toUpperCase()} has been placed and is awaiting payment.`
       });
     }
 
@@ -104,7 +161,7 @@ export const markOrderPaid = async (req: Request, res: Response) => {
       await db.insert(notifications).values({
         userId: admin.id,
         title: 'Payment Submitted',
-        message: `Dealer marked payment as done for Order #${orderId}. Ref: ${paymentReference}`
+        message: `Dealer marked payment as done for Order #ORD-${orderId.slice(0, 8).toUpperCase()}. Ref: ${paymentReference}`
       });
     }
 
@@ -129,7 +186,7 @@ export const updatePaymentStatus = async (req: Request, res: Response) => {
       await db.insert(notifications).values({
         userId: orderRes[0].dealerId,
         title: 'Payment Update',
-        message: `Your payment for Order #${orderId} was ${paymentStatus.toLowerCase()}.`
+        message: `Your payment for Order #ORD-${orderId.slice(0, 8).toUpperCase()} was ${paymentStatus.toLowerCase()}.`
       });
     }
 
@@ -137,6 +194,22 @@ export const updatePaymentStatus = async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error updating payment status:', error);
     res.status(500).json({ message: 'Failed to update payment status' });
+  }
+};
+
+export const updatePaymentTerms = async (req: Request, res: Response) => {
+  try {
+    const orderId = req.params.id;
+    const { paymentTerms } = req.body;
+
+    await db.update(orders)
+      .set({ paymentTerms })
+      .where(eq(orders.id, orderId));
+
+    res.json({ message: 'Payment terms updated successfully' });
+  } catch (error) {
+    console.error('Error updating payment terms:', error);
+    res.status(500).json({ message: 'Failed to update payment terms' });
   }
 };
 
@@ -154,7 +227,7 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
       await db.insert(notifications).values({
         userId: orderRes[0].dealerId,
         title: 'Order Status Update',
-        message: `Your Order #${orderId} is now ${status}.`
+        message: `Your Order #ORD-${orderId.slice(0, 8).toUpperCase()} is now ${status}.`
       });
     }
 
@@ -186,10 +259,12 @@ export const getOrderById = async (req: Request, res: Response) => {
 
     const items = await db.select({
       id: orderItems.id,
+      priceId: orderItems.priceId,
       quantity: orderItems.quantity,
       unitPriceAtTime: orderItems.unitPriceAtTime,
       currentPrice: prices.price, // fallback for old orders with unitPriceAtTime=0
       productName: products.name,
+      category: products.category,
       variantName: productVariants.name,
       width: widths.label,
       length: lengths.label,
@@ -210,7 +285,15 @@ export const getOrderById = async (req: Request, res: Response) => {
       unitPrice: item.unitPriceAtTime > 0 ? item.unitPriceAtTime : (item.currentPrice ?? 0),
     }));
 
-    res.json({ ...order[0], items: resolvedItems });
+    // Fetch Dealer's KYC for invoice generation
+    const dealerKycRes = await db.select().from(kyc).where(eq(kyc.userId, order[0].dealerId)).limit(1);
+    const dealerKyc = dealerKycRes.length > 0 ? dealerKycRes[0] : null;
+
+    res.json({
+      ...order[0],
+      items: resolvedItems,
+      dealerKyc
+    });
   } catch (error) {
     console.error('Error fetching order details:', error);
     res.status(500).json({ message: 'Failed to fetch order details' });
@@ -219,28 +302,59 @@ export const getOrderById = async (req: Request, res: Response) => {
 
 export const getHotSellingProducts = async (req: Request, res: Response) => {
   try {
-    const rawData = await db.select({
+    // Get current and previous month boundaries
+    const now = new Date();
+    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+
+    // Query for current month
+    const currentData = await db.select({
       productName: sql<string>`${products.name} || ' - ' || ${productVariants.name}`,
       dealerName: users.name,
       state: sql<string>`COALESCE(${kyc.address}, 'Unknown')`,
       sales: sql<number>`SUM(${orderItems.quantity})::int`,
       revenue: sql<number>`SUM(${orderItems.quantity} * ${orderItems.unitPriceAtTime})::int`
     })
-    .from(orderItems)
-    .innerJoin(orders, eq(orderItems.orderId, orders.id))
-    .innerJoin(prices, eq(orderItems.priceId, prices.id))
-    .innerJoin(productVariants, eq(prices.variantId, productVariants.id))
-    .innerJoin(products, eq(productVariants.productId, products.id))
-    .innerJoin(users, eq(orders.dealerId, users.id))
-    .leftJoin(kyc, eq(users.id, kyc.userId))
-    .groupBy(
-      products.name,
-      productVariants.name,
-      users.name,
-      kyc.address
-    )
-    .orderBy(desc(sql`SUM(${orderItems.quantity} * ${orderItems.unitPriceAtTime})`))
-    .limit(50);
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .innerJoin(prices, eq(orderItems.priceId, prices.id))
+      .innerJoin(productVariants, eq(prices.variantId, productVariants.id))
+      .innerJoin(products, eq(productVariants.productId, products.id))
+      .innerJoin(users, eq(orders.dealerId, users.id))
+      .leftJoin(kyc, eq(users.id, kyc.userId))
+      .where(sql`orders.order_date >= ${startOfThisMonth.toISOString()}`)
+      .groupBy(
+        products.name,
+        productVariants.name,
+        users.name,
+        kyc.address
+      )
+      .orderBy(desc(sql`SUM(${orderItems.quantity} * ${orderItems.unitPriceAtTime})`))
+      .limit(50);
+
+    // Query for previous month
+    const previousData = await db.select({
+      productName: sql<string>`${products.name} || ' - ' || ${productVariants.name}`,
+      dealerName: users.name,
+      state: sql<string>`COALESCE(${kyc.address}, 'Unknown')`,
+      sales: sql<number>`SUM(${orderItems.quantity})::int`,
+      revenue: sql<number>`SUM(${orderItems.quantity} * ${orderItems.unitPriceAtTime})::int`
+    })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .innerJoin(prices, eq(orderItems.priceId, prices.id))
+      .innerJoin(productVariants, eq(prices.variantId, productVariants.id))
+      .innerJoin(products, eq(productVariants.productId, products.id))
+      .innerJoin(users, eq(orders.dealerId, users.id))
+      .leftJoin(kyc, eq(users.id, kyc.userId))
+      .where(sql`orders.order_date >= ${startOfLastMonth.toISOString()} AND orders.order_date < ${startOfThisMonth.toISOString()}`)
+      .groupBy(
+        products.name,
+        productVariants.name,
+        users.name,
+        kyc.address
+      );
 
     const formatRevenue = (amount: number) => {
       if (amount >= 100000) return `₹${(amount / 100000).toFixed(1)}L`;
@@ -248,24 +362,32 @@ export const getHotSellingProducts = async (req: Request, res: Response) => {
       return `₹${amount}`;
     };
 
-    const stateMap = new Map();
-    rawData.forEach(d => {
+    // Build lookup for previous period
+    const prevStateMap = new Map();
+    previousData.forEach(d => {
       const key = `${d.productName}-${d.state}`;
-      if (stateMap.has(key)) {
-        const existing = stateMap.get(key);
-        existing.sales += d.sales;
-        existing.rawRevenue += d.revenue;
-      } else {
-        stateMap.set(key, {
-          name: d.productName,
-          state: d.state,
-          sales: d.sales,
-          rawRevenue: d.revenue,
-          trend: 0
-        });
-      }
+      prevStateMap.set(key, d.sales);
+    });
+    const prevDealerMap = new Map();
+    previousData.forEach(d => {
+      const key = `${d.productName}-${d.dealerName}`;
+      prevDealerMap.set(key, d.sales);
     });
 
+    // State-wise
+    const stateMap = new Map();
+    currentData.forEach(d => {
+      const key = `${d.productName}-${d.state}`;
+      const prevSales = prevStateMap.get(key) || 0;
+      const trend = ((d.sales - prevSales) / Math.max(prevSales, 1)) * 100;
+      stateMap.set(key, {
+        name: d.productName,
+        state: d.state,
+        sales: d.sales,
+        rawRevenue: d.revenue,
+        trend: Math.round(trend)
+      });
+    });
     const finalStateProducts = Array.from(stateMap.values()).map(d => ({
       name: d.name,
       state: d.state,
@@ -274,14 +396,22 @@ export const getHotSellingProducts = async (req: Request, res: Response) => {
       revenue: formatRevenue(d.rawRevenue)
     })).sort((a, b) => b.rawRevenue - a.rawRevenue);
 
-    const dealerProducts = rawData.map(d => ({
-      name: d.productName,
-      sales: d.sales,
-      revenue: formatRevenue(d.revenue),
-      rawRevenue: d.revenue,
-      trend: 0,
-      dealer: d.dealerName
-    })).sort((a, b) => b.rawRevenue - a.rawRevenue);
+    // Dealer-wise
+    const dealerMap = new Map();
+    currentData.forEach(d => {
+      const key = `${d.productName}-${d.dealerName}`;
+      const prevSales = prevDealerMap.get(key) || 0;
+      const trend = ((d.sales - prevSales) / Math.max(prevSales, 1)) * 100;
+      dealerMap.set(key, {
+        name: d.productName,
+        sales: d.sales,
+        revenue: formatRevenue(d.revenue),
+        rawRevenue: d.revenue,
+        trend: Math.round(trend),
+        dealer: d.dealerName
+      });
+    });
+    const dealerProducts = Array.from(dealerMap.values()).sort((a, b) => b.rawRevenue - a.rawRevenue);
 
     res.json({
       stateProducts: finalStateProducts,

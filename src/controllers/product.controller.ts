@@ -66,3 +66,28 @@ export const updatePrices = async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to update prices' });
   }
 };
+
+export const updateProductGst = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { gstRate } = req.body;
+    
+    if (req.user?.role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+
+    const updated = await db.update(products)
+      .set({ gstRate })
+      .where(eq(products.id, id))
+      .returning();
+
+    if (updated.length === 0) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    res.json(updated[0]);
+  } catch (error) {
+    console.error('Error updating product GST:', error);
+    res.status(500).json({ error: 'Failed to update product GST' });
+  }
+};
