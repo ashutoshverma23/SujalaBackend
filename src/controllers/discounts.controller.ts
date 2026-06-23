@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { db } from '../db/connection.js';
-import { discounts } from '../db/schema.js';
+import { discounts, kyc } from '../db/schema.js';
 import { eq, asc } from 'drizzle-orm';
 
 export const getDiscounts = async (req: Request, res: Response) => {
@@ -15,7 +15,20 @@ export const getDiscounts = async (req: Request, res: Response) => {
 
 export const getActiveDiscounts = async (req: Request, res: Response) => {
   try {
-    const activeDiscounts = await db.select().from(discounts).where(eq(discounts.isActive, true)).orderBy(asc(discounts.sequence));
+    let activeDiscounts = await db.select().from(discounts).where(eq(discounts.isActive, true)).orderBy(asc(discounts.sequence));
+    
+    if (req.user?.role === 'DEALER') {
+      const kycRecord = await db.select().from(kyc).where(eq(kyc.userId, req.user.userId)).limit(1);
+      const dealerState = kycRecord[0]?.state?.trim().toLowerCase();
+      
+      activeDiscounts = activeDiscounts.filter(d => {
+        if (!d.state || d.state.trim() === '' || d.state.trim().toLowerCase() === 'all') {
+          return true;
+        }
+        return dealerState ? d.state.trim().toLowerCase() === dealerState : false;
+      });
+    }
+
     res.json(activeDiscounts);
   } catch (error) {
     console.error('Error fetching active discounts:', error);
@@ -25,7 +38,7 @@ export const getActiveDiscounts = async (req: Request, res: Response) => {
 
 export const createDiscount = async (req: Request, res: Response) => {
   try {
-    const { name, percentage, conditionType, conditionValue, sequence, isActive } = req.body;
+    const { name, percentage, conditionType, conditionValue, sequence, state, isActive } = req.body;
     
     if (req.user?.role !== 'ADMIN') {
       return res.status(403).json({ message: 'Forbidden' });
@@ -37,6 +50,7 @@ export const createDiscount = async (req: Request, res: Response) => {
       conditionType,
       conditionValue,
       sequence: sequence || 0,
+      state: state || null,
       isActive: isActive !== undefined ? isActive : true
     }).returning();
 
@@ -50,7 +64,7 @@ export const createDiscount = async (req: Request, res: Response) => {
 export const updateDiscount = async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
-    const { name, percentage, conditionType, conditionValue, sequence, isActive } = req.body;
+    const { name, percentage, conditionType, conditionValue, sequence, state, isActive } = req.body;
 
     if (req.user?.role !== 'ADMIN') {
       return res.status(403).json({ message: 'Forbidden' });
@@ -62,6 +76,7 @@ export const updateDiscount = async (req: Request, res: Response) => {
       conditionType,
       conditionValue,
       sequence,
+      state: state || null,
       isActive
     }).where(eq(discounts.id, id)).returning();
 

@@ -64,8 +64,10 @@ export const stores = pgTable('stores', {
   name: varchar('name', { length: 256 }).notNull(),
   ownerName: varchar('owner_name', { length: 256 }).notNull(),
   location: varchar('location', { length: 256 }).notNull(),
-  contact: varchar('contact', { length: 20 }).notNull(),
+  contact: varchar('contact', { length: 256 }).notNull(),
   type: varchar('type', { length: 100 }),
+  district: varchar('district', { length: 100 }),
+  state: varchar('state', { length: 100 }),
   geotagPhotoUrl: text('geotag_photo_url'),
   geotagLat: doublePrecision('geotag_lat'),
   geotagLng: doublePrecision('geotag_lng'),
@@ -74,6 +76,15 @@ export const stores = pgTable('stores', {
   remark: text('remark'),
   contributorId: uuid('contributor_id').references(() => users.id),
   status: varchar('status', { length: 50 }).default('Active'),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+export const storeVisits = pgTable('store_visits', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  storeId: uuid('store_id').references(() => stores.id, { onDelete: 'cascade' }).notNull(),
+  visitorId: uuid('visitor_id').references(() => users.id).notNull(),
+  visitDate: timestamp('visit_date').defaultNow().notNull(),
+  notes: text('notes').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -195,6 +206,16 @@ export const discounts = pgTable('discounts', {
   conditionType: varchar('condition_type', { length: 100 }), // min_amount, manual_selection
   conditionValue: integer('condition_value'),                // min_amount value
   sequence: integer('sequence').notNull().default(0),        // Order of applying
+  state: varchar('state', { length: 100 }),                  // targeted state (optional, null = all)
   isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+});
+
+// --- PRICE LISTS ---
+
+export const priceLists = pgTable('price_lists', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  title: varchar('title', { length: 256 }).notNull(),
+  pdfUrl: text('pdf_url').notNull(),
   createdAt: timestamp('created_at').defaultNow(),
 });

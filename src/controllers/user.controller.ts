@@ -17,6 +17,10 @@ export const getUsers = async (req: Request, res: Response) => {
       state: kyc.state,
       dealerId: kyc.dealerId,
       dob: kyc.dob,
+      lat: kyc.lat,
+      lng: kyc.lng,
+      geotagLat: users.geotagLat,
+      geotagLng: users.geotagLng
     })
     .from(users)
     .leftJoin(kyc, eq(users.id, kyc.userId))

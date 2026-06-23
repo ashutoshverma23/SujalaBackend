@@ -27,3 +27,22 @@ export const saveBase64Image = (base64String: string, prefix: string): string =>
   fs.writeFileSync(path.join(uploadsDir, filename), buffer);
   return `/uploads/${filename}`;
 };
+
+export const saveBase64Pdf = (base64String: string, prefix: string): string => {
+  if (!base64String) return '';
+  const matches = base64String.match(/^data:application\/pdf;base64,(.+)$/);
+  if (!matches || matches.length !== 2) {
+    try {
+      const buffer = Buffer.from(base64String, 'base64');
+      const filename = `${prefix}_${Date.now()}.pdf`;
+      fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+      return `/uploads/${filename}`;
+    } catch(e) {
+      throw new Error('Invalid base64 PDF string');
+    }
+  }
+  const buffer = Buffer.from(matches[1], 'base64');
+  const filename = `${prefix}_${Date.now()}.pdf`;
+  fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+  return `/uploads/${filename}`;
+};

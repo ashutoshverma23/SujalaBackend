@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { placeOrder, getOrders, getOrderById, markOrderPaid, updatePaymentStatus, updateOrderStatus, getHotSellingProducts, editOrder, updatePaymentTerms } from '../controllers/orders.controller.js';
+import { placeOrder, getOrders, getOrderById, markOrderPaid, updatePaymentStatus, updateOrderStatus, getHotSellingProducts, editOrder, updatePaymentTerms, restoreOrderToCart, adminEditOrder } from '../controllers/orders.controller.js';
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 
 const router = Router();
@@ -9,6 +9,8 @@ router.use(authenticate);
 
 // Dealer can edit their own order if pending
 router.put('/:id/edit', editOrder);
+router.post('/:id/restore-to-cart', restoreOrderToCart);
+router.put('/:id/admin-edit', authorize(['ADMIN']), adminEditOrder);
 
 router.get('/', getOrders);
 router.get('/analytics/hot-selling', authorize(['ADMIN']), getHotSellingProducts);

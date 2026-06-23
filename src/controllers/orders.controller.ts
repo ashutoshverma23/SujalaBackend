@@ -42,6 +42,122 @@ export const editOrder = async (req: Request, res: Response) => {
     res.status(500).json({ message: 'Failed to edit order' });
   }
 };
+
+// Cancel a pending order and restore its items to the dealer's shopping cart
+export const restoreOrderToCart = async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.userId;
+    const orderId = req.params.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    // Fetch order and check status/ownership
+    const order = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    if (!order.length) return res.status(404).json({ message: 'Order not found' });
+    if (order[0].dealerId !== userId) return res.status(403).json({ message: 'Forbidden' });
+    if (order[0].status !== 'Pending') {
+      return res.status(400).json({ message: 'Only pending orders can be restored to cart' });
+    }
+
+    // Retrieve order items
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+
+    // Run database transaction to restore items to cart and delete the order
+    await db.transaction(async (tx) => {
+      // 1. Delete existing cart items for the user
+      await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+
+      // 2. Insert order items back into the cart
+      for (const item of items) {
+        await tx.insert(cartItems).values({
+          userId,
+          priceId: item.priceId,
+          quantity: item.quantity
+        });
+      }
+
+      // 3. Delete order items
+      await tx.delete(orderItems).where(eq(orderItems.orderId, orderId));
+
+      // 4. Delete the order itself
+      await tx.delete(orders).where(eq(orders.id, orderId));
+    });
+
+    res.json({ message: 'Order cancelled and items restored to shopping cart successfully' });
+  } catch (error) {
+    console.error('Error restoring order to cart:', error);
+    res.status(500).json({ message: 'Failed to restore order to cart' });
+  }
+};
+
+export const adminEditOrder = async (req: Request, res: Response) => {
+  try {
+    const role = req.user?.role;
+    const orderId = req.params.id;
+    const { 
+      items, 
+      subtotalAmount, 
+      discountAmount, 
+      taxAmount, 
+      totalAmount, 
+      appliedDiscounts 
+    } = req.body;
+
+    if (role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    if (!orderId) {
+      return res.status(400).json({ message: 'Order ID is required' });
+    }
+
+    // Fetch order and check status
+    const order = await db.select().from(orders).where(eq(orders.id, orderId as string)).limit(1);
+    const targetOrder = order[0];
+    if (!targetOrder) {
+      return res.status(404).json({ message: 'Order not found' });
+    }
+    if (targetOrder.status !== 'Pending') {
+      return res.status(400).json({ message: 'Order cannot be edited as it is already being processed' });
+    }
+
+    // Run transaction
+    await db.transaction(async (tx) => {
+      // 1. Remove old order items
+      await tx.delete(orderItems).where(eq(orderItems.orderId, orderId as string));
+
+      // 2. Insert new order items
+      for (const item of items) {
+        // Fetch price row to snapshot unit price at this time
+        const priceRow = await tx.select().from(prices).where(eq(prices.id, item.priceId)).limit(1);
+        const priceRecord = priceRow[0];
+        const unitPrice = priceRecord ? priceRecord.price : 0;
+
+        await tx.insert(orderItems).values({
+          orderId: orderId as string,
+          priceId: item.priceId,
+          quantity: item.quantity,
+          unitPriceAtTime: unitPrice
+        });
+      }
+
+      // 3. Update order summary totals
+      await tx.update(orders)
+        .set({
+          subtotalAmount,
+          discountAmount,
+          taxAmount,
+          totalAmount,
+          appliedDiscounts
+        })
+        .where(eq(orders.id, orderId as string));
+    });
+
+    res.json({ message: 'Order updated successfully by admin' });
+  } catch (error) {
+    console.error('Error updating order by admin:', error);
+    res.status(500).json({ message: 'Failed to update order' });
+  }
+};
+
 import type { Request, Response } from 'express';
 import { db } from '../db/connection.js';
 import { orders, orderItems, cartItems, notifications, users, kyc, products, productVariants, widths, lengths, types, prices } from '../db/schema.js';

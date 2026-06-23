@@ -10,6 +10,7 @@ import farmerRoutes from './src/routes/farmer.routes.js';
 import orderRoutes from './src/routes/orders.routes.js';
 import notificationRoutes from './src/routes/notifications.routes.js';
 import discountRoutes from './src/routes/discounts.routes.js';
+import priceListRoutes from './src/routes/priceList.routes.js';
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -26,7 +27,7 @@ if (!fs.existsSync(uploadsDir)) {
 
 const app = express();
 app.use(cors({
-    origin: "http://23.88.110.76",
+    origin: ["http://23.88.110.76", 'http://localhost:5173'],
     credentials: true
 }));
 app.use(express.json({ limit: '50mb' }));
@@ -44,6 +45,7 @@ app.use('/api/farmers', farmerRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/discounts', discountRoutes);
+app.use('/api/price-lists', priceListRoutes);
 
 app.get('/', (req, res) => {
     res.send('Hello World!');
